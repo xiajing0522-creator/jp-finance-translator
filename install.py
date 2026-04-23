@@ -119,6 +119,20 @@ for src, dst_name in [(skill_template_path, "SKILL.md"), (readme_template_path, 
     (SKILL_DST / dst_name).write_text(content, encoding="utf-8")
 
 ok(f"Skill 已安装到：{SKILL_DST}")
+
+# ── 安装第二个 Skill：jp-style-optimizer ──────────────────────
+SKILL2_SRC = PROJECT_DIR / "skill_template" / "jp-style-optimizer" / "SKILL.md"
+SKILL2_DST = Path.home() / ".claude" / "skills" / "jp-style-optimizer"
+SKILL2_DST.mkdir(parents=True, exist_ok=True)
+
+if SKILL2_SRC.exists():
+    content2 = SKILL2_SRC.read_text(encoding="utf-8")
+    content2 = content2.replace("{{PROJECT_DIR}}", project_path_str)
+    content2 = content2.replace("{{HOME_DIR}}", home_path_str)
+    (SKILL2_DST / "SKILL.md").write_text(content2, encoding="utf-8")
+    ok(f"Skill 已安装到：{SKILL2_DST}")
+else:
+    warn(f"模板文件不存在：{SKILL2_SRC}，跳过")
 hr()
 
 # ── Step 5: 同步术语表到 DeepL ────────────────────────────────

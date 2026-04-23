@@ -140,6 +140,39 @@ def translate_doc(
     console.print(f"  输出文件：[bold]{result.output_path}[/bold]")
 
 
+@app.command()
+def style(
+    text: str = typer.Argument(..., help="要风格化的日语文本"),
+    style_name: str = typer.Option("formal", "--style", "-s",
+                                   help="目标风格：formal / marketing / report / sns"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="显示改动详情"),
+):
+    """对日语文本进行风格化润色（formal / marketing / report / sns）"""
+    from dotenv import load_dotenv
+    load_dotenv()
+
+    from style_optimizer import STYLE_LABELS
+    label = STYLE_LABELS.get(style_name, style_name)
+    console.print(f"[cyan]▶ 风格化...[/cyan] [dim]{label}[/dim]")
+
+    import style_optimizer
+    result = style_optimizer.optimize(text, style=style_name)
+
+    console.print(Panel(result.original, title="[bold]原文[/bold]", border_style="blue"))
+
+    score_color = "green" if result.score <= 30 else "yellow" if result.score <= 70 else "magenta"
+    console.print(Panel(
+        result.styled,
+        title=f"[bold green]润色结果[/bold green]  [dim]改动幅度：[/dim][{score_color}]{result.score}/100[/{score_color}]",
+        border_style="green",
+    ))
+
+    if verbose and result.changes:
+        console.print("[yellow]改动说明：[/yellow]")
+        for change in result.changes:
+            console.print(f"  · {change}")
+
+
 # ── Glossary 子命令 ──────────────────────────────────────────
 
 @glossary_app.command("export")
