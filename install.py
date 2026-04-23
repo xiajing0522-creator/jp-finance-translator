@@ -130,6 +130,14 @@ if SKILL2_SRC.exists():
     content2 = content2.replace("{{PROJECT_DIR}}", project_path_str)
     content2 = content2.replace("{{HOME_DIR}}", home_path_str)
     (SKILL2_DST / "SKILL.md").write_text(content2, encoding="utf-8")
+    # 复制 references/ 目录
+    skill2_ref_src = PROJECT_DIR / "skill_template" / "jp-style-optimizer" / "references"
+    skill2_ref_dst = SKILL2_DST / "references"
+    if skill2_ref_src.exists():
+        skill2_ref_dst.mkdir(parents=True, exist_ok=True)
+        for ref_file in skill2_ref_src.iterdir():
+            if ref_file.is_file():
+                shutil.copy2(ref_file, skill2_ref_dst / ref_file.name)
     ok(f"Skill 已安装到：{SKILL2_DST}")
 else:
     warn(f"模板文件不存在：{SKILL2_SRC}，跳过")

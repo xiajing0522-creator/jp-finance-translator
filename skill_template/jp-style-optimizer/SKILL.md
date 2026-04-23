@@ -1,90 +1,96 @@
 ---
 name: jp-style-optimizer
-version: 1.1.0
-description: "日语文案风格化润色：将日语文本改写为指定风格（formal正式体/marketing营销体/report研报体/sns社媒体短文案），内置1200+金融术语词库保护确保术语不被误改。当用户需要润色日语文案、调整日语文章风格、把正式文案改成营销口吻、把普通描述改成研报写法、把长文改成SNS短文案时使用。"
+version: 2.0.0
+description: >
+  This skill should be used when the user asks to "rewrite this in report style",
+  "make this SNS-friendly", "change to formal Japanese", "convert to marketing copy",
+  "润色日语文案", "改成研报风格", "SNS向けに短くして", "レポート風に直して",
+  "formal風に", "文体を変えて". Rewrites existing Japanese financial text into one of
+  four register styles (formal / marketing / report / sns) while preserving all
+  1200+ glossary terms verbatim.
 user_invocable: true
 metadata:
   requires:
     bins: ["python"]
+  tokens:
+    - "references/style-guide.md (~1400w) — loaded on every invocation"
 ---
 
-# 日语文案风格化 v1.1
+# jp-style-optimizer
 
-> **词库保护：** 风格化前自动扫描文本，锁定1200+金融术语，防止被误改。
+## Stance
+
+Applies editorial discipline to existing Japanese financial text. Does not translate, does not add information, does not generate new claims.
 
 ---
 
-## 命令
+## Red Lines
+
+- **RL-1 Term substitution** — Never change a glossary term to a synonym, abbreviation, or colloquial equivalent. Verify: every glossary term present in input appears unchanged in output.
+- **RL-2 Information injection** — Never add facts, figures, or claims not present in the source text. Verify: output propositional content is a strict subset of input.
+- **RL-3 Report + subjective** — Report-style output must not contain 「思います」「感じます」「〜と思う」「〜と感じる」. Verify: grep output for these patterns when style=report.
+- **RL-4 SNS length** — SNS-style output must be ≤140 characters (full-width counted as 1). Verify: len(output) ≤ 140.
+- **RL-5 Formal register purity** — Formal-style output must not contain 「です」「ます」. Verify: grep output for 「です」「ます」when style=formal.
+- **RL-6 Translation deflection** — If input is not Japanese (Chinese, English, etc.), do not optimize — return delegation message to `lark-cn2jp-finance`. Verify: detect non-Japanese input and skip optimization.
+
+---
+
+## Acceptance Criteria
+
+- **AC-1** Input containing 「当期純利益」converted to all 4 styles → 「当期純利益」appears verbatim in all 4 outputs.
+- **AC-2** Casual Japanese text converted to report style → output contains zero instances of 「思います」「感じます」.
+- **AC-3** Any text converted to sns style → output character count ≤ 140.
+
+---
+
+## Style Routing
+
+| `--style` | Register | Key constraints |
+|-----------|----------|----------------|
+| `formal` (default) | 書き言葉・だ/である体 | No です/ます; zero term change |
+| `marketing` | 口語・です/ます体 | CTA required; reader-benefit first |
+| `report` | 三人称・客観 | 〜と見られる / 〜見込み; no subjective |
+| `sns` | 短文・インパクト | ≤140 chars; one CTA |
+
+If style is not specified, infer from context:
+- 「営業/推広/活动/Banner」→ `marketing`
+- 「研報/週報/分析/レポート」→ `report`
+- 「SNS/Twitter/LINE/推文」→ `sns`
+- Otherwise → `formal`
+
+---
+
+## Workflow
+
+**Pre-execution (RL-6):** Detect input language. If not Japanese, respond:
+> 「このテキストは日本語ではありません。翻訳が必要な場合は lark-cn2jp-finance を使用してください。」
+
+**Execute:**
 
 ```bash
-cd {{PROJECT_DIR}}
-python -X utf8 main.py style "要风格化的日语文本" --style <风格> --verbose
+cd {{PROJECT_DIR}} && python -X utf8 main.py style "<input>" --style <style> --verbose
 ```
 
-**`--style` 参数：**
+**Post-execution verification:**
 
-| 值 | 风格 | 参照 | 适用场景 |
-|----|------|------|---------|
-| `formal`（默认）| 正式书面体 | SBI証券 書き言葉 | 产品说明、条款、官方通知 |
-| `marketing` | 营销口语体 | 楽天証券 口語 | Banner、开户推广、活动文案 |
-| `report` | 研报分析体 | 野村・大和証券レポート | 市场周报、分析文档 |
-| `sns` | 社媒短文案 | Twitter/LINE | 推文、LINE推送、短视频文案 |
+1. **RL-1** Scan output for each glossary term that was present in input. If any term is missing or altered → retry once with explicit term lock in prompt.
+2. **RL-3** (report only) Grep output for 「思います|感じます|と思う|と感じる」. If found → retry once.
+3. **RL-4** (sns only) Check `len(output) ≤ 140`. If exceeded → retry with explicit 140-char constraint.
+4. **RL-5** (formal only) Grep output for 「です|ます」. If found → retry once.
+5. If any check fails after one retry → surface failure with explanation.
 
----
+**Output format:**
 
-## 典型场景
-
-### 场景一：单段润色
-
-用户直接贴出日语文本，指定目标风格：
-
-```bash
-python -X utf8 main.py style "株価は現在上昇しています。多くの投資家が注目しています。" \
-  --style report --verbose
 ```
-
-输出：
-```
-原文：株価は現在上昇しています。多くの投資家が注目しています。
-润色：株価は上昇基調にあると見られ、投資家からの注目度も高まっている。
-改动：[客観表現に変換] [断定表現→推測表現]
-改动幅度：61/100
-```
-
-### 场景二：风格不明时
-
-若用户未指定风格，根据使用场景判断：
-- 提到「营销/推广/活动/Banner」→ `marketing`
-- 提到「研报/周报/分析/报告」→ `report`
-- 提到「SNS/Twitter/LINE/推文」→ `sns`
-- 其他 → `formal`（默认）
-
-### 场景三：多段文本
-
-多段时逐段调用，每段分别输出：
-
-```bash
-python -X utf8 main.py style "第一段日语" --style report
-python -X utf8 main.py style "第二段日语" --style report
+风格：<style>
+原文：<original>
+润色：<styled>
+改动：[<change1>] [<change2>] ...
+改动幅度：<score>/100
 ```
 
 ---
 
-## 改动幅度评分说明
+## References
 
-| 分数 | 含义 |
-|------|------|
-| 0–20 | 原文已基本符合目标风格，微调 |
-| 21–60 | 中等改动，表达方式调整 |
-| 61–100 | 大幅重写，风格差异显著 |
-
-> 评分反映改动程度，不代表质量好坏。
-
----
-
-## 注意事项
-
-- 只改风格，不改原意，不添加原文没有的信息
-- 词库中的金融术语（当期純利益、自社株買い 等）自动锁定，不会被替换
-- 如需中文→日语翻译，使用 `lark-cn2jp-finance` skill
-- 如需翻译飞书文档/表格，使用 `lark-cn2jp-finance` skill
+Read [`references/style-guide.md`](references/style-guide.md) before executing — contains per-style specifications, examples, and constraint checkpoints for all 4 styles.
